@@ -50,7 +50,9 @@
   textarea { width:100%; min-height:140px; font-family: ui-monospace, Menlo, monospace; font-size:12px; border:1px solid var(--line); border-radius:8px; padding:8px; }
   .note { font-size:13px; color:var(--muted); margin:6px 0 0; }
   .msg { font-size:13px; color:var(--ok); min-height:18px; }
-  .shopname { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 4px 6px; }
+  .shopname { font-size:18px; font-weight:800; color:#fff; background:var(--accent); padding:10px 14px; border-radius:10px; margin:20px 0 10px; text-transform:uppercase; letter-spacing:.06em; }
+  .shopname.garda { background:#2a7d4f; }
+  .shopname.glob { background:#1d1d1b; color:#e6c07b; border-left:6px solid #e6c07b; }
   .month-nav { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
   .month-nav strong { text-transform:capitalize; }
 </style>
@@ -175,7 +177,7 @@
     var h = '<div class="card"><label for="d">Giorno</label><input id="d" type="date" value="' + selDate + '"><p class="note">' + dateLabel(selDate) + '</p></div>';
     h += '<p class="note">Inserisci per ogni lavoratore gli importi di cash e POS. Il calcolo si aggiorna da solo.</p>';
     SHOPS.forEach(function (shop) {
-      h += '<div class="shopname">Negozio ' + shop + '</div><div class="card">';
+      h += '<div class="shopname ' + (shop === "Garda" ? "garda" : "") + '">Negozio ' + shop + '</div><div class="card">';
       workersOf(shop).forEach(function (w) {
         var e = day[w.n] || {};
         var c = workerCalc(e);
@@ -189,7 +191,7 @@
       h += '</div>';
       h += '<div class="card"><h2>Riepilogo giornaliero · Negozio ' + shop + '</h2>' + sumRows(summary(selDate, shop)) + '</div>';
     });
-    h += '<div class="card"><h2>Riepilogo giornaliero · Globale</h2>' + sumRows(summary(selDate, null)) + '</div>';
+    h += '<div class="shopname glob">Globale · entrambe le sedi</div><div class="card">' + sumRows(summary(selDate, null)) + '</div>';
     return h;
   }
 
@@ -251,17 +253,17 @@
     h += '<div class="card"><h2>Mensile · ' + periodLabel(selMonth) + '</h2>';
     if (!mDates.length) h += '<p class="note">Nessun incasso registrato in questo mese.</p>';
     SHOPS.forEach(function (shop) {
-      h += '<div class="shopname">Negozio ' + shop + '</div>' + sumRows(totalsFor(mDates, shop));
+      h += '<div class="shopname ' + (shop === "Garda" ? "garda" : "") + '">Negozio ' + shop + '</div>' + sumRows(totalsFor(mDates, shop));
     });
-    h += '<div class="shopname">Globale</div>' + sumRows(totalsFor(mDates, null));
+    h += '<div class="shopname glob">Globale · entrambe le sedi</div>' + sumRows(totalsFor(mDates, null));
     h += '<button class="btn" data-pdf="month" style="margin-top:12px">Scarica PDF mensile</button></div>';
 
     h += '<div class="card"><h2>Settimanale · dal ' + fmtDay(wr[0]) + ' al ' + fmtDay(wr[1]) + '</h2>';
     h += '<p class="note">È la settimana del giorno scelto nella scheda Giornata.</p>';
     SHOPS.forEach(function (shop) {
-      h += '<div class="shopname">Negozio ' + shop + '</div>' + sumRows(totalsFor(wDates, shop));
+      h += '<div class="shopname ' + (shop === "Garda" ? "garda" : "") + '">Negozio ' + shop + '</div>' + sumRows(totalsFor(wDates, shop));
     });
-    h += '<div class="shopname">Globale</div>' + sumRows(totalsFor(wDates, null));
+    h += '<div class="shopname glob">Globale · entrambe le sedi</div>' + sumRows(totalsFor(wDates, null));
     h += '<button class="btn" data-pdf="week" style="margin-top:12px">Scarica PDF settimanale</button></div>';
     return h;
   }
