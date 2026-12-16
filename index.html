@@ -55,13 +55,24 @@
   .shopname.glob { background:#1d1d1b; color:#e6c07b; border-left:6px solid #e6c07b; }
   .month-nav { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
   .month-nav strong { text-transform:capitalize; }
+  .login { max-width:360px; margin:32px auto; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .login h2 { font-size:17px; margin:0 0 12px; }
+  .login label { display:block; font-size:14px; margin-top:10px; }
+  .login input { width:100%; padding:10px; margin-top:4px; border:1px solid var(--line); border-radius:8px; font-size:16px; }
+  .login button { width:100%; margin-top:14px; padding:12px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-size:16px; cursor:pointer; }
+  .login .err { color:var(--bad); font-size:14px; min-height:18px; margin:8px 0 0; }
+  header .logout { float:right; background:transparent; color:#fff; border:1px solid #fff; border-radius:16px; padding:4px 12px; font-size:13px; cursor:pointer; margin-top:-4px; }
+  header #sync { display:block; font-size:12px; opacity:.85; margin-top:4px; min-height:14px; }
 </style>
 </head>
 <body>
-<header><h1>Barbieri · Incassi e calendario</h1></header>
+<header><button id="logout" class="logout" hidden>Esci</button><h1>Barbieri · Incassi e calendario</h1><small id="sync"></small></header>
 <nav id="tabs"></nav>
 <main id="app"></main>
 
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 (function () {
@@ -80,6 +91,20 @@
   var selCal = today();
   var selMonth = periodStartYm(today());
   var msg = "";
+
+  // ---------- cloud (Firebase) ----------
+  var OWNER_UID = "jkeYVJv80xRqZYrm3K9Qiz0qRGr1";
+  var FB_CONFIG = {
+    apiKey: "AIzaSyAqngR_RK8XSripzDyoR6Ty7MYMMNbssgM",
+    authDomain: "wardi-barber.firebaseapp.com",
+    projectId: "wardi-barber",
+    storageBucket: "wardi-barber.firebasestorage.app",
+    messagingSenderId: "579640338934",
+    appId: "1:579640338934:web:6c32b0bb7017beaed7bfd7"
+  };
+  var fb = { auth: null, doc: null, signedIn: false };
+  var loginMsg = "";
+  function setStatus(t) { var el = document.getElementById("sync"); if (el) el.textContent = t; }
 
   // ---------- storage ----------
   function defaultState() {
@@ -103,8 +128,12 @@
     return defaultState();
   }
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); msg = "Salvato sul telefono."; }
-    catch (e) { msg = "Attenzione: il telefono non permette di salvare. Fai un backup dalla scheda Backup."; }
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    if (!fb.signedIn) return;
+    setStatus("Salvataggio nel cloud...");
+    fb.doc.set(JSON.parse(JSON.stringify(state)))
+      .then(function () { setStatus("Salvato nel cloud."); })
+      .catch(function () { setStatus("Errore di salvataggio: controlla la connessione."); });
   }
 
   // ---------- date helpers ----------
@@ -155,8 +184,19 @@
   }
 
   // ---------- rendering ----------
+  function loginView() {
+    return '<form id="login-form" class="login"><h2>Accesso titolare</h2>' +
+      '<label>Mail<input id="em" type="email" autocomplete="username" required></label>' +
+      '<label>Password<input id="pw" type="password" autocomplete="current-password" required></label>' +
+      '<button type="submit">Entra</button><p class="err" id="login-msg">' + loginMsg + '</p></form>';
+  }
   function render() {
     var nav = document.getElementById("tabs");
+    if (!fb.signedIn) {
+      nav.innerHTML = "";
+      document.getElementById("app").innerHTML = loginView();
+      return;
+    }
     nav.innerHTML = TABS.map(function (t) {
       return '<button data-tab="' + t[0] + '" class="' + (tab === t[0] ? "on" : "") + '">' + t[1] + '</button>';
     }).join("");
@@ -476,6 +516,19 @@
   }
 
   // ---------- eventi ----------
+  document.addEventListener("submit", function (ev) {
+    if (ev.target.id !== "login-form") return;
+    ev.preventDefault();
+    var em = document.getElementById("em").value.trim();
+    var pw = document.getElementById("pw").value;
+    loginMsg = "";
+    fb.auth.signInWithEmailAndPassword(em, pw).catch(function () {
+      loginMsg = "Mail o password non corrette.";
+      var el = document.getElementById("login-msg"); if (el) el.textContent = loginMsg;
+    });
+  });
+  document.getElementById("logout").addEventListener("click", function () { fb.auth.signOut(); });
+
   document.addEventListener("click", function (ev) {
     var t = ev.target.closest("button, [data-tab]");
     if (!t) return;
@@ -544,7 +597,48 @@
     }
   });
 
-  render();
+  // ---------- avvio cloud ----------
+  function startCloud() {
+    firebase.initializeApp(FB_CONFIG);
+    fb.auth = firebase.auth();
+    var db = firebase.firestore();
+    db.enablePersistence({ synchronizeTabs: true }).catch(function () {});
+    fb.doc = db.collection("barbieri").doc("titolare");
+    fb.auth.onAuthStateChanged(function (user) {
+      if (user && user.uid !== OWNER_UID) {
+        loginMsg = "Account non autorizzato.";
+        fb.auth.signOut();
+        return;
+      }
+      if (!user) {
+        fb.signedIn = false;
+        document.getElementById("logout").hidden = true;
+        setStatus("");
+        render();
+        return;
+      }
+      fb.signedIn = true;
+      document.getElementById("logout").hidden = false;
+      loginMsg = "";
+      setStatus("Lettura dal cloud...");
+      render();
+      fb.doc.get().then(function (snap) {
+        if (snap.exists) { state = migrate(snap.data()); }
+        else { fb.doc.set(JSON.parse(JSON.stringify(state))); }
+        setStatus("Dati sincronizzati.");
+        render();
+      }).catch(function () {
+        setStatus("Dati locali: impossibile leggere il cloud.");
+      });
+    });
+  }
+
+  if (typeof firebase === "undefined") {
+    loginMsg = "Impossibile caricare il servizio di accesso. Controlla la connessione.";
+    render();
+  } else {
+    startCloud();
+  }
 })();
 </script>
 </body>
