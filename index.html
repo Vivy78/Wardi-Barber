@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Barbieri · Incassi e calendario</title>
+<meta name="claude:search" content="App per il titolare di due negozi di barbiere: inserimento giornaliero di cash e POS per lavoratore, calcolo della quota 45% e 55%, riepilogo per sede e globale al netto del POS, calendario a colori con riposi e ferie, esportazione mensile. Dati salvati sul telefono.">
+<style>
+  :root { --bg:#f6f4ef; --card:#fff; --ink:#1d1d1b; --muted:#6b6a64; --line:#e2ded4; --accent:#2b4c7e; --ok:#2a7d4f; --bad:#b23a3a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); padding-bottom: 80px; }
+  header { background:var(--accent); color:#fff; padding:14px 16px; position:sticky; top:0; z-index:5; }
+  header h1 { font-size:18px; margin:0; }
+  nav { display:flex; gap:6px; overflow-x:auto; padding:8px; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:48px; z-index:4; }
+  nav button { flex:0 0 auto; border:1px solid var(--line); background:#fff; padding:8px 12px; border-radius:20px; font-size:14px; cursor:pointer; }
+  nav button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  main { padding:12px; max-width:720px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; }
+  .card h2 { font-size:16px; margin:0 0 8px; }
+  .row { display:grid; grid-template-columns: 1fr 96px 96px; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
+  .row:first-of-type { border-top:none; }
+  .who { display:flex; align-items:center; gap:8px; font-weight:600; }
+  .dot { width:12px; height:12px; border-radius:50%; display:inline-block; flex:0 0 auto; }
+  .calc { font-size:12px; color:var(--muted); grid-column: 1 / -1; display:flex; gap:12px; flex-wrap:wrap; }
+  input, select { width:100%; padding:8px; font-size:16px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  label { font-size:13px; color:var(--muted); display:block; margin-bottom:4px; }
+  .sumtab { width:100%; border-collapse:collapse; font-size:14px; }
+  .sumtab td { padding:6px 4px; border-top:1px solid var(--line); }
+  .sumtab td:last-child { text-align:right; font-variant-numeric: tabular-nums; }
+  .sumtab tr.tot td { font-weight:700; border-top:2px solid var(--ink); }
+  .res-pos { color:var(--ok); } .res-neg { color:var(--bad); }
+  .btn { background:var(--accent); color:#fff; border:none; padding:10px 14px; border-radius:8px; font-size:15px; cursor:pointer; }
+  .btn.sec { background:#fff; color:var(--accent); border:1px solid var(--accent); }
+  .btn.del { background:#fff; color:var(--bad); border:1px solid var(--bad); padding:6px 10px; font-size:13px; }
+  .row2 { display:flex; gap:8px; align-items:end; flex-wrap:wrap; }
+  .row2 > div { flex:1 1 120px; }
+  .cal { display:grid; grid-template-columns: repeat(7,1fr); gap:4px; }
+  .cal .dow { font-size:11px; color:var(--muted); text-align:center; padding:4px 0; }
+  .cal button { background:#fff; border:1px solid var(--line); border-radius:8px; min-height:52px; padding:4px; font-size:13px; cursor:pointer; text-align:left; position:relative; }
+  .cal button.empty { visibility:hidden; }
+  .cal button.sel { outline:2px solid var(--accent); }
+  .cal button.today .d { font-weight:800; color:var(--accent); }
+  .cal .dots { display:flex; gap:3px; flex-wrap:wrap; margin-top:4px; }
+  .legend { display:flex; gap:10px; flex-wrap:wrap; font-size:13px; margin-top:8px; }
+  .legend span { display:inline-flex; align-items:center; gap:4px; }
+  .entry { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-top:1px solid var(--line); font-size:14px; gap:8px; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:10px; background:#eef2f8; color:var(--accent); }
+  .tag.ok { background:#e6f4ec; color:var(--ok); }
+  .tag.wait { background:#fbf1dc; color:#8a5a00; }
+  textarea { width:100%; min-height:140px; font-family: ui-monospace, Menlo, monospace; font-size:12px; border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .note { font-size:13px; color:var(--muted); margin:6px 0 0; }
+  .msg { font-size:13px; color:var(--ok); min-height:18px; }
+  .shopname { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 4px 6px; }
+  .month-nav { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+  .month-nav strong { text-transform:capitalize; }
+</style>
+</head>
+<body>
+<header><h1>Barbieri · Incassi e calendario</h1></header>
+<nav id="tabs"></nav>
+<main id="app"></main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var SHOPS = ["Riva", "Garda"];
+  var COLORS = ["#e63946", "#2a9d8f", "#e9a100", "#457b9d", "#9b5de5", "#f4762a"];
+  var KEY = "barbieri-titolare-v1";
+  var TABS = [["giorno","Giornata"],["mensile","Mensile"],["calendario","Calendario"],["lavoratori","Lavoratori"],["backup","Backup ed export"]];
+
+  var NAMES = { 1:"Chams", 2:"Kousay", 3:"Drman", 4:"Nizar", 5:"Aziz", 6:"Haytem" };
+  var state = load();
+  var tab = "giorno";
+  var selDate = today();
+  var calMonth = today().slice(0,7);
+  var selCal = today();
+  var selMonth = periodStartYm(today());
+  var msg = "";
+
+  // ---------- storage ----------
+  function defaultState() {
+    var w = [];
+    for (var i = 1; i <= 6; i++) w.push({ n: i, name: NAMES[i], shop: i <= 4 ? "Riva" : "Garda" });
+    return { workers: w, days: {}, cal: [] };
+  }
+  function migrate(st) {
+    st.workers.forEach(function (w) { if (!w.name) w.name = NAMES[w.n] || ("Lavoratore " + w.n); });
+    return st;
+  }
+  function nameOf(n) {
+    var w = state.workers.filter(function (x) { return x.n === +n; })[0];
+    return w ? w.name : ("Lavoratore " + n);
+  }
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) return migrate(JSON.parse(raw));
+    } catch (e) {}
+    return defaultState();
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); msg = "Salvato sul telefono."; }
+    catch (e) { msg = "Attenzione: il telefono non permette di salvare. Fai un backup dalla scheda Backup."; }
+  }
+
+  // ---------- date helpers ----------
+  function ymd(d) {
+    return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+  }
+  function today() { return ymd(new Date()); }
+  function monthLabel(ym) {
+    var p = ym.split("-");
+    var d = new Date(+p[0], +p[1]-1, 1);
+    return d.toLocaleDateString("it-IT", { month:"long", year:"numeric" });
+  }
+  function dateLabel(s) {
+    var p = s.split("-");
+    return new Date(+p[0], +p[1]-1, +p[2]).toLocaleDateString("it-IT", { weekday:"long", day:"numeric", month:"long" });
+  }
+
+  // ---------- money ----------
+  function eur(x) { return (Math.round(x*100)/100).toLocaleString("it-IT", { style:"currency", currency:"EUR" }); }
+  function num(x) { return (Math.round(x*100)/100).toFixed(2).replace(".", ","); }
+  function cents(x) { return Math.round(x*100)/100; }
+
+  // ---------- calcoli ----------
+  // Lordo = cash + POS. Lavoratore = 45% del lordo. Titolare = lordo - lavoratore (55%).
+  function workerCalc(entry) {
+    var cash = +(entry && entry.cash) || 0;
+    var pos = +(entry && entry.pos) || 0;
+    var gross = cents(cash + pos);
+    var lav = cents(gross * 0.45);
+    return { cash: cash, pos: pos, gross: gross, lav: lav, own: cents(gross - lav) };
+  }
+  // Per un giorno e un filtro sede (null = globale)
+  function summary(date, shop) {
+    var s = { gross:0, lav:0, pos:0, cash:0, res:0 };
+    var day = state.days[date] || {};
+    state.workers.forEach(function (w) {
+      if (shop && w.shop !== shop) return;
+      var c = workerCalc(day[w.n]);
+      s.gross += c.gross; s.lav += c.lav; s.pos += c.pos; s.cash += c.cash;
+    });
+    s.gross = cents(s.gross); s.lav = cents(s.lav); s.pos = cents(s.pos); s.cash = cents(s.cash);
+    // Negozio: incassi totali - 45% dei lavoratori - POS
+    s.res = cents(s.gross - s.lav - s.pos);
+    return s;
+  }
+  function monthDays(ym) {
+    return Object.keys(state.days).filter(function (d) { return d.indexOf(ym) === 0; }).sort();
+  }
+
+  // ---------- rendering ----------
+  function render() {
+    var nav = document.getElementById("tabs");
+    nav.innerHTML = TABS.map(function (t) {
+      return '<button data-tab="' + t[0] + '" class="' + (tab === t[0] ? "on" : "") + '">' + t[1] + '</button>';
+    }).join("");
+    var app = document.getElementById("app");
+    var html = "";
+    if (tab === "giorno") html = viewGiorno();
+    if (tab === "mensile") html = viewMensile();
+    if (tab === "calendario") html = viewCalendario();
+    if (tab === "lavoratori") html = viewLavoratori();
+    if (tab === "backup") html = viewBackup();
+    app.innerHTML = html + (msg ? '<p class="msg">' + msg + '</p>' : "");
+  }
+
+  function workersOf(shop) { return state.workers.filter(function (w) { return w.shop === shop; }); }
+
+  function viewGiorno() {
+    var day = state.days[selDate] || {};
+    var h = '<div class="card"><label for="d">Giorno</label><input id="d" type="date" value="' + selDate + '"><p class="note">' + dateLabel(selDate) + '</p></div>';
+    h += '<p class="note">Inserisci per ogni lavoratore gli importi di cash e POS. Il calcolo si aggiorna da solo.</p>';
+    SHOPS.forEach(function (shop) {
+      h += '<div class="shopname">Negozio ' + shop + '</div><div class="card">';
+      workersOf(shop).forEach(function (w) {
+        var e = day[w.n] || {};
+        var c = workerCalc(e);
+        h += '<div class="row">' +
+          '<div class="who"><span class="dot" style="background:' + COLORS[w.n-1] + '"></span>' + w.name + '</div>' +
+          '<div><label>Cash €</label><input type="number" inputmode="decimal" step="0.01" min="0" data-w="' + w.n + '" data-k="cash" value="' + (e.cash != null ? e.cash : "") + '"></div>' +
+          '<div><label>POS €</label><input type="number" inputmode="decimal" step="0.01" min="0" data-w="' + w.n + '" data-k="pos" value="' + (e.pos != null ? e.pos : "") + '"></div>' +
+          '<div class="calc"><span>Lordo ' + eur(c.gross) + '</span><span>Lavoratore 45%: ' + eur(c.lav) + '</span><span>Titolare 55%: ' + eur(c.own) + '</span></div>' +
+          '</div>';
+      });
+      h += '</div>';
+      h += '<div class="card"><h2>Riepilogo giornaliero · Negozio ' + shop + '</h2>' + sumRows(summary(selDate, shop)) + '</div>';
+    });
+    h += '<div class="card"><h2>Riepilogo giornaliero · Globale</h2>' + sumRows(summary(selDate, null)) + '</div>';
+    return h;
+  }
+
+  function sumRows(s) {
+    return '<table class="sumtab">' +
+      '<tr><td>Incassi totali (cash + POS)</td><td>' + eur(s.gross) + '</td></tr>' +
+      '<tr><td>di cui cash</td><td>' + eur(s.cash) + '</td></tr>' +
+      '<tr><td>di cui POS (bancomat)</td><td>' + eur(s.pos) + '</td></tr>' +
+      '<tr><td>− 45% dei lavoratori</td><td>' + eur(s.lav) + '</td></tr>' +
+      '<tr><td>− POS</td><td>' + eur(s.pos) + '</td></tr>' +
+      '<tr class="tot"><td>Risultato</td><td class="' + (s.res < 0 ? "res-neg" : "res-pos") + '">' + eur(s.res) + '</td></tr>' +
+      '</table>';
+  }
+
+  function datesInRange(a, b) {
+    return Object.keys(state.days).filter(function (d) { return d >= a && d <= b; }).sort();
+  }
+  function totalsFor(dates, shop) {
+    var t = { gross:0, cash:0, lav:0, pos:0, res:0 };
+    dates.forEach(function (d) {
+      var x = summary(d, shop);
+      t.gross += x.gross; t.cash += x.cash; t.lav += x.lav; t.pos += x.pos; t.res += x.res;
+    });
+    Object.keys(t).forEach(function (k) { t[k] = cents(t[k]); });
+    return t;
+  }
+  function weekRange(dateStr) {
+    var p = dateStr.split("-");
+    var d = new Date(+p[0], +p[1]-1, +p[2]);
+    var off = (d.getDay() + 6) % 7; // lunedì = 0
+    var start = new Date(+p[0], +p[1]-1, +p[2] - off);
+    var end = new Date(+p[0], +p[1]-1, +p[2] - off + 6);
+    return [ymd(start), ymd(end)];
+  }
+  function ymAdd(ym, n) {
+    var p = ym.split("-");
+    return ymd(new Date(+p[0], +p[1]-1+n, 1)).slice(0,7);
+  }
+  // Periodo contabile: dal 16 di un mese al 15 del mese successivo
+  function periodStartYm(dateStr) {
+    var p = dateStr.split("-");
+    return +p[2] >= 16 ? dateStr.slice(0,7) : ymAdd(dateStr.slice(0,7), -1);
+  }
+  function periodRange(ym) {
+    return [ym + "-16", ymAdd(ym, 1) + "-15"];
+  }
+  function periodLabel(ym) {
+    var r = periodRange(ym);
+    return "dal " + fmtDay(r[0]) + " al " + fmtDay(r[1]);
+  }
+  function fmtDay(s) { var p = s.split("-"); return p[2] + "/" + p[1] + "/" + p[0]; }
+
+  function viewMensile() {
+    var mDates = datesInRange(periodRange(selMonth)[0], periodRange(selMonth)[1]);
+    var wr = weekRange(selDate);
+    var wDates = datesInRange(wr[0], wr[1]);
+    var h = '<div class="card"><label for="mm">Mese di inizio periodo</label><input id="mm" type="month" value="' + selMonth + '">' +
+      '<p class="note">Il periodo va dal 16 del mese scelto al 15 del mese successivo.</p></div>';
+    h += '<div class="card"><h2>Mensile · ' + periodLabel(selMonth) + '</h2>';
+    if (!mDates.length) h += '<p class="note">Nessun incasso registrato in questo mese.</p>';
+    SHOPS.forEach(function (shop) {
+      h += '<div class="shopname">Negozio ' + shop + '</div>' + sumRows(totalsFor(mDates, shop));
+    });
+    h += '<div class="shopname">Globale</div>' + sumRows(totalsFor(mDates, null));
+    h += '<button class="btn" data-pdf="month" style="margin-top:12px">Scarica PDF mensile</button></div>';
+
+    h += '<div class="card"><h2>Settimanale · dal ' + fmtDay(wr[0]) + ' al ' + fmtDay(wr[1]) + '</h2>';
+    h += '<p class="note">È la settimana del giorno scelto nella scheda Giornata.</p>';
+    SHOPS.forEach(function (shop) {
+      h += '<div class="shopname">Negozio ' + shop + '</div>' + sumRows(totalsFor(wDates, shop));
+    });
+    h += '<div class="shopname">Globale</div>' + sumRows(totalsFor(wDates, null));
+    h += '<button class="btn" data-pdf="week" style="margin-top:12px">Scarica PDF settimanale</button></div>';
+    return h;
+  }
+
+  // ---------- PDF ----------
+  function fmtNum(x) {
+    var s = (Math.round(x * 100) / 100).toFixed(2);
+    var p = s.split(".");
+    p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    return p.join(",");
+  }
+  function buildPdf(title, dates, label) {
+    var J = window.jspdf && window.jspdf.jsPDF;
+    if (!J) return null;
+    var doc = new J({ unit: "mm", format: "a4" });
+    var y = 18;
+    function ensure(h) { if (y + h > 280) { doc.addPage(); y = 18; } }
+    function row(cols, xs, bold) {
+      doc.setFont("helvetica", bold ? "bold" : "normal");
+      doc.setFontSize(9);
+      cols.forEach(function (c, i) { doc.text(String(c), xs[i], y, { align: i === 0 ? "left" : "right" }); });
+      y += 6;
+    }
+    var xs = [14, 70, 110, 145, 190];
+    doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.text(title, 14, y); y += 8;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.text(label, 14, y); y += 10;
+
+    function block(heading, shop) {
+      ensure(30);
+      doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.text(heading, 14, y); y += 7;
+      row(["Data", "Incassi (EUR)", "Lavoratori 45% (EUR)", "POS (EUR)", "Risultato (EUR)"], xs, true);
+      var tot = { gross:0, lav:0, pos:0, res:0 };
+      dates.forEach(function (d) {
+        var x = summary(d, shop);
+        if (x.gross === 0) return;
+        ensure(7);
+        row([fmtDay(d), fmtNum(x.gross), fmtNum(x.lav), fmtNum(x.pos), fmtNum(x.res)], xs, false);
+        tot.gross += x.gross; tot.lav += x.lav; tot.pos += x.pos; tot.res += x.res;
+      });
+      ensure(7);
+      row(["Totale", fmtNum(cents(tot.gross)), fmtNum(cents(tot.lav)), fmtNum(cents(tot.pos)), fmtNum(cents(tot.res))], xs, true);
+      y += 6;
+    }
+    SHOPS.forEach(function (shop) { block("Negozio " + shop, shop); });
+    block("Globale (entrambe le sedi)", null);
+
+    ensure(30);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.text("Lavoratori nel periodo", 14, y); y += 7;
+    var wx = [14, 60, 95, 135, 190];
+    row(["Lavoratore", "Sede", "Incassi (EUR)", "Quota 45% (EUR)", "Quota sul totale"], wx, true);
+    var all = 0, per = state.workers.map(function (w) {
+      var g = 0, l = 0;
+      dates.forEach(function (d) { var c = workerCalc((state.days[d] || {})[w.n]); g += c.gross; l += c.lav; });
+      all += g;
+      return { w: w, g: cents(g), l: cents(l) };
+    });
+    all = cents(all);
+    per.forEach(function (r) {
+      ensure(7);
+      var pct = all > 0 ? (r.g / all * 100) : 0;
+      row([r.w.name, r.w.shop, fmtNum(r.g), fmtNum(r.l), fmtNum(Math.round(pct * 10) / 10).replace(/,00$/, "") + "%"], wx, false);
+    });
+    return new Uint8Array(doc.output("arraybuffer"));
+  }
+
+  async function makePdf(kind) {
+    var dates, title, label, file;
+    if (kind === "week") {
+      var wr = weekRange(selDate);
+      dates = datesInRange(wr[0], wr[1]);
+      title = "Riepilogo settimanale";
+      label = "Dal " + fmtDay(wr[0]) + " al " + fmtDay(wr[1]);
+      file = "Barbieri_settimana_" + wr[0] + "_" + wr[1] + ".pdf";
+    } else {
+      var pr = periodRange(selMonth);
+      dates = datesInRange(pr[0], pr[1]);
+      title = "Riepilogo mensile";
+      label = periodLabel(selMonth);
+      file = "Barbieri_periodo_" + pr[0] + "_" + pr[1] + ".pdf";
+    }
+    if (!dates.length) { msg = "Nessun incasso registrato in questo periodo."; render(); return; }
+    var bytes = buildPdf(title, dates, label);
+    if (!bytes) { msg = "Non riesco a creare il PDF su questo browser."; render(); return; }
+    // Download diretto: funziona in qualsiasi browser, senza account Claude
+    var url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    var link = document.createElement("a");
+    link.href = url; link.download = file;
+    document.body.appendChild(link); link.click();
+    setTimeout(function () { URL.revokeObjectURL(url); link.remove(); }, 1500);
+    msg = "PDF scaricato: lo trovi nella cartella Download.";
+    render();
+  }
+
+  function viewCalendario() {
+    var p = calMonth.split("-");
+    var first = new Date(+p[0], +p[1]-1, 1);
+    var startDow = (first.getDay() + 6) % 7; // lunedì = 0
+    var daysInMonth = new Date(+p[0], +p[1], 0).getDate();
+    var t = today();
+    var h = '<div class="card"><div class="month-nav"><button class="btn sec" data-nav="-1">‹</button><strong>' + monthLabel(calMonth) + '</strong><button class="btn sec" data-nav="1">›</button></div>';
+    h += '<div class="cal">';
+    ["L","M","M","G","V","S","D"].forEach(function (x) { h += '<div class="dow">' + x + '</div>'; });
+    for (var i = 0; i < startDow; i++) h += '<button class="empty" tabindex="-1"></button>';
+    for (var d = 1; d <= daysInMonth; d++) {
+      var key = calMonth + "-" + String(d).padStart(2,"0");
+      var ents = state.cal.filter(function (e) { return e.date === key; });
+      var dots = ents.map(function (e) {
+        return '<span class="dot" title="' + nameOf(e.worker) + ' · ' + e.type + '" style="background:' + COLORS[e.worker-1] + ';' + (e.type === "ferie" ? "box-shadow:0 0 0 2px #fff, 0 0 0 3px " + COLORS[e.worker-1] + ";" : "") + '"></span>';
+      }).join("");
+      h += '<button data-day="' + key + '" class="' + (key === selCal ? "sel " : "") + (key === t ? "today" : "") + '">' +
+           '<span class="d">' + d + '</span><div class="dots">' + dots + '</div></button>';
+    }
+    h += '</div>';
+    h += '<div class="legend">' + state.workers.map(function (w) {
+      return '<span><span class="dot" style="background:' + COLORS[w.n-1] + '"></span>' + w.name + '</span>';
+    }).join("") + '</div>';
+    h += '<p class="note">Pieno = riposo. Anello = ferie.</p></div>';
+
+    var list = state.cal.filter(function (e) { return e.date === selCal; });
+    h += '<div class="card"><h2>' + dateLabel(selCal) + '</h2>';
+    if (!list.length) h += '<p class="note">Nessun riposo o ferie in questo giorno.</p>';
+    list.forEach(function (e, idx) {
+      var i = state.cal.indexOf(e);
+      var tag = e.type === "ferie"
+        ? (e.approved ? '<span class="tag ok">ferie approvate</span>' : '<span class="tag wait">ferie da approvare</span>')
+        : '<span class="tag">riposo</span>';
+      h += '<div class="entry"><span><span class="dot" style="background:' + COLORS[e.worker-1] + '"></span> ' + nameOf(e.worker) + ' ' + tag + '</span>' +
+           '<span>' +
+           (e.type === "ferie" && !e.approved ? '<button class="btn sec" data-approve="' + i + '">Approva</button> ' : '') +
+           '<button class="btn del" data-del="' + i + '">Elimina</button></span></div>';
+    });
+    h += '<div class="row2" style="margin-top:12px">' +
+         '<div><label>Lavoratore</label><select id="cw">' + state.workers.map(function (w) { return '<option value="' + w.n + '">' + w.name + '</option>'; }).join("") + '</select></div>' +
+         '<div><label>Tipo</label><select id="ct"><option value="riposo">Riposo</option><option value="ferie">Ferie</option></select></div>' +
+         '<div><label>Giorno</label><input id="cd" type="date" value="' + selCal + '"></div>' +
+         '<div><button class="btn" id="cadd">Aggiungi</button></div>' +
+         '</div><p class="note">Le ferie richieste risultano "da approvare" finché non le approvi.</p></div>';
+    return h;
+  }
+
+  function viewLavoratori() {
+    // Quota di ciascuno sul totale di lavoro di entrambi i negozi (tutti i giorni registrati)
+    var gross = {}, allGross = 0;
+    state.workers.forEach(function (w) { gross[w.n] = 0; });
+    Object.keys(state.days).forEach(function (d) {
+      state.workers.forEach(function (w) {
+        var c = workerCalc((state.days[d] || {})[w.n]);
+        gross[w.n] += c.gross; allGross += c.gross;
+      });
+    });
+    allGross = cents(allGross);
+    var h = '<div class="card"><h2>Lavoratori e sede</h2><p class="note">Cambia il nome o la sede di ogni lavoratore. Sotto, la quota di incasso di ciascuno sul totale dei due negozi (tutti i giorni registrati).</p>';
+    state.workers.forEach(function (w, i) {
+      var pct = allGross > 0 ? (gross[w.n] / allGross * 100) : null;
+      var pctTxt = pct === null ? "—" : (Math.round(pct*10)/10).toLocaleString("it-IT", { minimumFractionDigits:1, maximumFractionDigits:1 }) + "%";
+      h += '<div class="entry" style="flex-wrap:wrap"><span><span class="dot" style="background:' + COLORS[w.n-1] + '"></span> <input type="text" value="' + w.name + '" data-name="' + i + '" style="width:130px;display:inline-block"></span>' +
+           '<span class="tag">' + pctTxt + ' · ' + eur(gross[w.n]) + '</span></div>';
+    });
+    h += '<p class="note">Totale dei due negozi: ' + eur(allGross) + '</p></div>';
+    h += '<div class="card"><h2>Sede</h2><p class="note">Assegna ogni lavoratore alla sede in cui lavora di solito.</p>';
+    state.workers.forEach(function (w, i) {
+      h += '<div class="entry"><span><span class="dot" style="background:' + COLORS[w.n-1] + '"></span> <input type="text" value="' + w.name + '" data-name="' + i + '" style="width:130px;display:inline-block"></span>' +
+           '<select data-shop="' + i + '" style="width:auto">' + SHOPS.map(function (s) {
+             return '<option value="' + s + '"' + (w.shop === s ? " selected" : "") + '>' + s + '</option>';
+           }).join("") + '</select></div>';
+    });
+    h += '</div>';
+    return h;
+  }
+
+  function exportText(ym) {
+    var days = monthDays(ym);
+    var lines = ["Data\tRiva lordo\tRiva lavoratori 45%\tRiva POS\tRiva risultato\tGarda lordo\tGarda lavoratori 45%\tGarda POS\tGarda risultato\tGlobale lordo\tGlobale lavoratori 45%\tGlobale POS\tGlobale risultato"];
+    var T = [0,0,0,0,0,0,0,0,0,0,0,0];
+    days.forEach(function (d) {
+      var r = summary(d, "Riva"), g = summary(d, "Garda"), a = summary(d, null);
+      var row = [r.gross,r.lav,r.pos,r.res,g.gross,g.lav,g.pos,g.res,a.gross,a.lav,a.pos,a.res];
+      row.forEach(function (v, i) { T[i] += v; });
+      lines.push(d + "\t" + row.map(num).join("\t"));
+    });
+    lines.push("TOTALE\t" + T.map(function (v) { return num(cents(v)); }).join("\t"));
+    return lines.join("\n");
+  }
+
+  function viewBackup() {
+    var ym = selDate.slice(0,7);
+    var h = '<div class="card"><h2>Esporta mese per Excel o Fogli Google</h2>' +
+      '<div class="row2"><div><label for="em">Mese (AAAA-MM)</label><input id="em" value="' + ym + '"></div><div><button class="btn" id="ecopy">Copia tabella</button></div></div>' +
+      '<p class="note">Copia la tabella e incollala in un foglio di calcolo. È un file unico con tutti i giorni e i totali, per la busta paga.</p>' +
+      '<textarea id="etxt" readonly>' + exportText(ym) + '</textarea></div>';
+    h += '<div class="card"><h2>Backup di tutti i dati</h2><p class="note">Copia il backup e incollalo in un messaggio a te stesso o in una nota, così non perdi nulla se il telefono cambia.</p>' +
+      '<textarea id="btxt" readonly>' + JSON.stringify(state) + '</textarea>' +
+      '<div class="row2" style="margin-top:8px"><div><button class="btn" id="bcopy">Copia backup</button></div></div>' +
+      '<label for="rtxt" style="margin-top:12px">Ripristino: incolla qui il backup</label><textarea id="rtxt" placeholder="Incolla il backup"></textarea>' +
+      '<div class="row2" style="margin-top:8px"><div><button class="btn sec" id="rgo">Ripristina</button></div></div></div>';
+    return h;
+  }
+
+  function copyText(text, done) {
+    var ok = false;
+    try { navigator.clipboard.writeText(text).then(function(){ done(true); }, function(){ fallbackCopy(text, done); }); return; }
+    catch (e) { fallbackCopy(text, done); }
+  }
+  function fallbackCopy(text, done) {
+    var ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+    done(ok);
+  }
+
+  // ---------- eventi ----------
+  document.addEventListener("click", function (ev) {
+    var t = ev.target.closest("button, [data-tab]");
+    if (!t) return;
+    if (t.hasAttribute("data-tab")) { tab = t.getAttribute("data-tab"); msg = ""; render(); return; }
+    if (t.hasAttribute("data-nav")) {
+      var p = calMonth.split("-"); var dt = new Date(+p[0], +p[1]-1 + (+t.getAttribute("data-nav")), 1);
+      calMonth = ymd(dt).slice(0,7); render(); return;
+    }
+    if (t.hasAttribute("data-pdf")) { makePdf(t.getAttribute("data-pdf")); return; }
+    if (t.hasAttribute("data-day")) { selCal = t.getAttribute("data-day"); msg = ""; render(); return; }
+    if (t.hasAttribute("data-del")) {
+      state.cal.splice(+t.getAttribute("data-del"), 1); save(); render(); return;
+    }
+    if (t.hasAttribute("data-approve")) {
+      state.cal[+t.getAttribute("data-approve")].approved = true; save(); render(); return;
+    }
+    if (t.id === "cadd") {
+      var date = document.getElementById("cd").value;
+      if (!date) return;
+      state.cal.push({ date: date, worker: +document.getElementById("cw").value, type: document.getElementById("ct").value, approved: false });
+      selCal = date; calMonth = date.slice(0,7);
+      save(); render(); return;
+    }
+    if (t.id === "ecopy") {
+      var em = document.getElementById("em").value.trim();
+      copyText(exportText(em), function (ok) { msg = ok ? "Tabella copiata. Incollala nel foglio." : "Non riesco a copiare: seleziona il testo e copialo a mano."; render(); });
+      return;
+    }
+    if (t.id === "bcopy") {
+      copyText(JSON.stringify(state), function (ok) { msg = ok ? "Backup copiato." : "Non riesco a copiare: seleziona il testo e copialo a mano."; render(); });
+      return;
+    }
+    if (t.id === "rgo") {
+      var raw = document.getElementById("rtxt").value.trim();
+      if (!raw) return;
+      try {
+        var parsed = JSON.parse(raw);
+        if (!parsed.workers || !parsed.days || !parsed.cal) throw new Error("formato");
+        if (!confirm || !window.confirm("Sostituire i dati attuali con il backup?")) return;
+        state = parsed; save(); msg = "Dati ripristinati."; render();
+      } catch (e) { msg = "Il backup non è valido."; render(); }
+      return;
+    }
+  });
+
+  document.addEventListener("change", function (ev) {
+    var el = ev.target;
+    if (el.id === "d") { selDate = el.value || today(); selMonth = periodStartYm(selDate); msg = ""; render(); return; }
+    if (el.id === "mm") { selMonth = el.value || selMonth; msg = ""; render(); return; }
+    if (el.hasAttribute("data-w")) {
+      var n = el.getAttribute("data-w"), k = el.getAttribute("data-k");
+      if (!state.days[selDate]) state.days[selDate] = {};
+      if (!state.days[selDate][n]) state.days[selDate][n] = {};
+      var v = el.value === "" ? null : Math.max(0, +el.value);
+      state.days[selDate][n][k] = v;
+      save(); render(); return;
+    }
+    if (el.hasAttribute("data-name")) {
+      var nm = el.value.trim().slice(0, 30);
+      if (nm) state.workers[+el.getAttribute("data-name")].name = nm;
+      save(); render(); return;
+    }
+    if (el.hasAttribute("data-shop")) {
+      state.workers[+el.getAttribute("data-shop")].shop = el.value;
+      save(); render(); return;
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
